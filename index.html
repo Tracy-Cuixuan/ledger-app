@@ -1168,6 +1168,15 @@ function renderSet(){
       </div>
     </div>
 
+    <div class="section-title">识别规则</div>
+    <div class="set-group">
+      <div class="set-row" onclick="manageRules()">
+        <div class="si">🧩</div>
+        <div class="sm"><div class="st">自定义识别规则</div><div class="sd">${Object.keys(DB.rules||{}).length} 条规则，导入时自动套用</div></div>
+        <div class="sa">›</div>
+      </div>
+    </div>
+
     <div class="section-title">数据</div>
     <div class="set-group">
       <div class="set-row" onclick="exportJSON()">
@@ -1208,6 +1217,58 @@ function renderSet(){
       </div>
     </div>
   `;
+}
+
+const RULE_LABEL = {transfer:'转账·不计收支', expense:'记为支出', income:'记为收入', skip:'不记录'};
+function manageRules(){
+  const rules = Object.entries(DB.rules||{}).sort();
+  const html = `
+    <div class="tiny" style="margin-bottom:10px">导入流水时，金额匹配的记录会按规则自动归类，无需每次弹窗确认。</div>
+    ${rules.length? rules.map(([k,v])=>{
+      const amt = k.startsWith('amt:') ? money(Number(k.slice(4))) : k;
+      return `<div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)">
+        <div style="flex:1">
+          <div style="font-weight:600;font-size:14px">${amt}</div>
+          <div class="tiny">${RULE_LABEL[v.type]||v.type}${v.category? ' · '+catOf(v.type,v.category).name:''}</div>
+        </div>
+        <button class="btn sm ghost" onclick="delRule('${k}')">删除</button>
+      </div>`;
+    }).join('') : '<div class="tiny" style="padding:14px 0">还没有规则。在异常确认弹窗里勾选「记住」即可自动生成，也可手动添加：</div>'}
+    <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+      <div class="tiny" style="margin-bottom:8px;font-weight:600">手动添加规则</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <input type="number" id="ruleAmt" inputmode="decimal" step="0.01" min="0" placeholder="金额，如 6500"
+          style="flex:1;height:42px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:15px;font-family:inherit">
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        ${[['transfer','转账·不计收支'],['expense','记为支出'],['income','记为收入'],['skip','不记录']].map(([k,n])=>`
+          <button class="btn sm ghost" id="rt-${k}" onclick="pickRuleType('${k}')" style="opacity:.6">${n}</button>`).join('')}
+      </div>
+      <button class="btn block" onclick="addRule()">添加规则</button>
+    </div>
+  `;
+  S._ruleType='transfer';
+  openModal('识别规则', html);
+}
+function pickRuleType(k){
+  S._ruleType = k;
+  ['transfer','expense','income','skip'].forEach(t=>{
+    const el=$('#rt-'+t); if(el) el.style.opacity = t===k? '1' : '.5';
+  });
+}
+function addRule(){
+  const v = parseFloat(($('#ruleAmt')?.value||'').trim());
+  if (!v || v<=0){ toast('请输入有效金额'); return; }
+  const t = S._ruleType || 'transfer';
+  const cents = Math.round(v*100);
+  const cat = t==='transfer'?'t5':t==='income'?'i8':t==='expense'?'c15':'';
+  DB.rules['amt:'+cents] = t==='skip'? {type:'skip'} : {type:t, category:cat};
+  save(); manageRules();
+  toast('已添加规则：'+money(cents)+' → '+RULE_LABEL[t]);
+}
+function delRule(k){
+  delete DB.rules[k]; save(); manageRules();
+  toast('已删除规则');
 }
 
 function editBudget(){
@@ -1998,8 +2059,18 @@ function openPendingConfirm(list){
   $('#modalMask').classList.add('show');
 }
 function pendingHtml(){
+  const sameAmt = PENDING_Q.length>=2 && PENDING_Q.every(p=>p.amount===PENDING_Q[0].amount);
   return `
-    <div class="tiny" style="margin-bottom:10px">以下流水疑似储蓄转账或周期性转账，请逐笔确认如何记录。选择后可勾选「记住」，下次导入相同金额将自动套用。</div>
+    <div class="tiny" style="margin-bottom:10px">以下流水疑似储蓄转账或周期性转账，请逐笔确认。选择后可勾选「记住」，下次导入相同金额将自动套用。</div>
+    ${sameAmt? `<div class="tip-box" style="border-left:3px solid #7c3aed;margin-bottom:10px">
+      检测到 <b>${PENDING_Q.length}</b> 笔金额相同（${money(PENDING_Q[0].amount)}）的流水，可一键全部处理：
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn sm" style="background:#ede9fe;color:#7c3aed" onclick="resolvePendingAll('transfer')">全部记为转账</button>
+        <button class="btn sm ghost" onclick="resolvePendingAll('expense')">全部记为支出</button>
+        <button class="btn sm ghost" onclick="resolvePendingAll('income')">全部记为收入</button>
+        <button class="btn sm ghost" onclick="resolvePendingAll('skip')">全部不记录</button>
+      </div>
+    </div>`:''}
     ${PENDING_Q.map((p,i)=>`
     <div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px">
       <div style="font-size:13.5px;font-weight:600">${p.date} · ${money(p.amount)}</div>
@@ -2014,6 +2085,26 @@ function pendingHtml(){
     <label class="tiny" style="display:flex;gap:6px;align-items:center;margin-top:4px">
       <input type="checkbox" id="rememberRule" checked> 记住这些金额的处理方式（下次自动套用）
     </label>`;
+}
+function resolvePendingAll(choice){
+  const remember = $('#rememberRule') && $('#rememberRule').checked;
+  const queue = PENDING_Q.slice();
+  PENDING_Q = [];
+  queue.forEach(p=>{
+    if (choice==='skip'){
+      if (remember) DB.rules['amt:'+p.amount] = {type:'skip'};
+    } else {
+      if (choice==='transfer'){ p.type='transfer'; p.category='t5'; }
+      else if (choice==='income'){ p.type='income'; p.category='i8'; }
+      if (remember) DB.rules['amt:'+p.amount] = {type:p.type, category:p.category};
+      const {_row, pending, skipRule, ...rest} = p;
+      DB.records.push(Object.assign({ id: uid(), createdAt: Date.now() }, rest));
+    }
+  });
+  closeModal(); save();
+  toast('已批量处理 '+queue.length+' 笔');
+  S.month = (DB.records.slice(-1)[0]?.date || todayStr()).slice(0,7);
+  go('home');
 }
 function resolvePending(i, choice){
   const p = PENDING_Q[i];
