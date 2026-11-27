@@ -1,5 +1,5 @@
 // 我的账本 · 离线缓存
-const CACHE = 'ledger-v6';
+const CACHE = 'ledger-v7';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
