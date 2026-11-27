@@ -640,6 +640,11 @@ function renderHome(){
   const rs = monthRecords(ym);
   const exp = sumBy(rs,'expense'), inc = sumBy(rs,'income');
   const trn = sumBy(rs,'transfer'), trnN = rs.filter(r=>r.type==='transfer').length;
+  const curBal = inc - exp;
+  const prevKey = (()=>{const [y,m]=ym.split('-').map(Number);let ny=y,nm=m-1;if(nm<1){nm=12;ny--;}return ny+'-'+pad2(nm);})();
+  const prev = monthRecords(prevKey);
+  const prevBal = sumBy(prev,'income') - sumBy(prev,'expense');
+  const balDelta = prevBal!==0 ? Math.round((curBal-prevBal)/Math.abs(prevBal)*100) : null;
 
   // 备份提醒 / 存储不可用提醒
   let banner = '';
@@ -676,8 +681,9 @@ function renderHome(){
       <div class="item"><span class="k">收入</span><span class="v">${money(inc)}</span></div>
       <div class="item"><span class="k">结余</span><span class="v">${money(inc-exp)}</span></div>
       <div class="item"><span class="k">笔数</span><span class="v">${rs.filter(r=>r.type!=='transfer').length}</span></div>
-      <div class="item"><span class="k">资金转移</span><span class="v">${moneyShort(trn)}</span></div>
+      <div class="item"><span class="k">上月结余</span><span class="v">${money(prevBal)}</span></div>
     </div>
+    ${prevBal!==0 ? `<div class="capline" style="margin-top:8px"><span>本月结余环比上月</span><span style="color:${balDelta>=0?'var(--inc)':'var(--exp)'};font-weight:600">${balDelta>=0?'▲':'▼'} ${Math.abs(balDelta)}% · ${balDelta>=0?'+':''}${money(curBal-prevBal)}</span></div>`:''}
     ${budgetHtml}
   `;
 
@@ -765,6 +771,11 @@ function renderStat(){
   $('#statMonth').textContent = ym.replace('-','年') + '月';
   const rs = monthRecords(ym);
   const exp = sumBy(rs,'expense'), inc = sumBy(rs,'income');
+  const sCurBal = inc - exp;
+  const sPrevKey = (()=>{const [y,m]=ym.split('-').map(Number);let ny=y,nm=m-1;if(nm<1){nm=12;ny--;}return ny+'-'+pad2(nm);})();
+  const sPrev = monthRecords(sPrevKey);
+  const sPrevBal = sumBy(sPrev,'income') - sumBy(sPrev,'expense');
+  const sBalDelta = sPrevBal!==0 ? Math.round((sCurBal-sPrevBal)/Math.abs(sPrevBal)*100) : null;
   const expList = catBreakdown(rs,'expense');
   const incList = catBreakdown(rs,'income');
 
@@ -817,6 +828,12 @@ function renderStat(){
       </div>
     </div>
 
+    <div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center">
+      <div><div class="tiny">本月结余</div><div style="font-weight:700;font-size:17px;color:${sCurBal>=0?'var(--inc)':'var(--exp)'}">${money(sCurBal)}</div></div>
+      <div style="text-align:center"><div class="tiny">上月结余</div><div style="font-weight:600">${money(sPrevBal)}</div></div>
+      <div style="text-align:right"><div class="tiny">环比</div><div style="font-weight:600;color:${sBalDelta===null?'var(--ink2)':sBalDelta>=0?'var(--inc)':'var(--exp)'}">${sBalDelta===null?'—':(sBalDelta>=0?'+':'')+sBalDelta+'%'}</div></div>
+    </div>
+
     <div class="card" style="margin-top:12px">
       <div style="font-weight:600;margin-bottom:14px">支出构成</div>
       <div class="donut-wrap">
@@ -865,20 +882,6 @@ function renderStat(){
           <b style="font-variant-numeric:tabular-nums">${money(x.amount)}</b>
         </div>`).join('')}
     </div>`:''}
-
-    <div class="card" style="margin-top:12px">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
-        <div style="font-weight:600">资金转移（不计收支）<span class="tiny" style="font-weight:400"> · 点分类看明细</span></div>
-        <div class="tiny">${money(trnTotal)} · ${trnN} 笔</div>
-      </div>
-      <div class="tiny" style="line-height:1.7;margin-bottom:10px">银行互转、理财/朝朝宝进出、信用卡还款、小荷包转入等属于资金挪移，不计入收支，避免重复统计。</div>
-      ${trnList.map(x=>`
-        <div class="li" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:9px;cursor:pointer" onclick="showCatDetail('transfer','${x.cat.id}')">
-          <i style="width:9px;height:9px;border-radius:3px;background:${x.cat.color};display:block"></i>
-          <span style="flex:1">${x.cat.icon} ${x.cat.name} <span class="tiny">›</span></span>
-          <b style="font-variant-numeric:tabular-nums">${money(x.amount)}</b>
-        </div>`).join('')}
-    </div>
 
     <div class="card" style="margin-top:12px">
       <div style="font-weight:600;margin-bottom:12px">月度洞察</div>
@@ -995,15 +998,11 @@ function buildInsights(ym, rs){
   const realInc=inc-refundAmt;
   if (refundAmt>realInc*0.15 && realInc>0) tips.push({icon:'↩️',text:`本月退款 ${money(refundAmt)}，占现金流入比例较高，说明有较多下单后取消/退货，可以先加购物车放 24 小时再决定。`});
 
-  const trnTotal=sumBy(rs.filter(r=>r.type==='transfer'),'transfer');
   const budget=Number(DB.settings.monthlyBudget||0);
   if (!budget) tips.push({icon:'🎯',text:`还没设月度预算。按你近几个月的消费水平，建议设为 <b>${money(Math.round((avg||exp)/100)*100)}</b> 左右，设置后首页会显示进度条。`});
   else if (exp>budget) tips.push({icon:'🚨',text:`本月已超预算 ${money(exp-budget)}（预算 ${money(budget)}）。`});
 
   if (inc>0 && realInc>0) tips.push({icon:'💰',text:`本月现金净流入 ${money(realInc-exp)}。结余建议按「先理财后消费」处理，避免躺在活期。`});
-  const trnPct = inc>0? trnTotal/(inc+trnTotal)*100 : 0;
-  if (trnPct>60) tips.push({icon:'🔄',text:`本月资金转移 ${money(trnTotal)}，是收支流水的 ${trnPct.toFixed(0)}%。这部分已在统计中剔除，只反映资金挪移。`});
-
   return tips.slice(0,7);
 }
 
