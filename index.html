@@ -85,8 +85,10 @@ button{font-family:inherit;border:0;background:none;cursor:pointer;color:inherit
 .hero .bar i{display:block;height:100%;background:#fff;border-radius:99px;transition:width .4s ease}
 .hero .capline{display:flex;justify-content:space-between;font-size:11px;opacity:.75;margin-top:8px}
 /* ---------- 筛选 chips ---------- */
-.chips{display:flex;gap:8px;overflow-x:auto;padding:0 16px 4px;scrollbar-width:none}
+.chips{display:block;padding:0;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+.chiprow{display:flex;gap:8px;overflow-x:auto;padding:0 16px 4px;scrollbar-width:none}
+.chiprow::-webkit-scrollbar{display:none}
 .chip{
   flex:0 0 auto;height:32px;padding:0 13px;border-radius:99px;background:#fff;
   border:1px solid var(--line);font-size:13px;color:var(--ink2);
@@ -466,6 +468,7 @@ let S = {
   tab:'home',
   month: null,          // 'YYYY-MM'
   filterCat: 'all',     // 分类筛选
+  filterType: 'all',    // 类型筛选 all/expense/income/transfer
   editingId: null,
   entryType: 'expense',
   amountStr: '',
@@ -609,6 +612,7 @@ function shiftMonth(d){
   if (nm<1){ nm=12; ny--; }
   S.month = ny+'-'+pad2(nm);
   S.filterCat='all';
+  S.filterType='all';
   render();
 }
 
@@ -677,21 +681,30 @@ function renderHome(){
     ${budgetHtml}
   `;
 
-  // 分类筛选
-  const cats = allCats('expense');
-  const chips = [{k:'all',n:'全部',i:'✦'}].concat(cats.map(c=>({k:c.id,n:c.name,i:c.icon})));
-  $('#homeChips').innerHTML = chips.map(c=>`
-    <button class="chip ${S.filterCat===c.k?'on':''}" onclick="setFilter('${c.k}')">${c.i} ${c.n}</button>
-  `).join('');
+  // 类型 + 分类双层筛选
+  const typeChips = [['all','✦ 全部'],['expense','↓ 支出'],['income','↑ 收入'],['transfer','⇄ 转账']];
+  const typeName = {expense:'支出', income:'收入', transfer:'转账'}[S.filterType];
+  $('#homeChips').innerHTML = `
+    <div class="chiprow">${typeChips.map(([k,n])=>`
+      <button class="chip ${S.filterType===k?'on':''}" onclick="setFilterType('${k}')">${n}</button>`).join('')}
+    </div>
+    ${S.filterType!=='all'? `<div class="chiprow" style="margin-top:6px">
+      <button class="chip ${S.filterCat==='all'?'on':''}" onclick="setFilter('all')">全部${typeName}</button>
+      ${allCats(S.filterType).map(c=>`
+        <button class="chip ${S.filterCat===c.id?'on':''}" onclick="setFilter('${c.id}')">${c.icon} ${c.name}</button>`).join('')}
+    </div>`:''}`;
 
   const filtered = rs.filter(r=>{
+    if (S.filterType!=='all' && r.type!==S.filterType) return false;
     if (S.filterCat==='all') return true;
-    if (S.filterCat==='income') return r.type==='income';
     return r.category===S.filterCat;
   });
 
   if (!filtered.length){
-    $('#listBox').innerHTML = `<div class="empty"><div class="e">∅</div><div>这个月还没有记录</div><div class="tiny" style="margin-top:6px">点右下角 + 记第一笔</div></div>`;
+    const hasMonth = rs.length>0;
+    $('#listBox').innerHTML = `<div class="empty"><div class="e">∅</div>
+      <div>${hasMonth? '当前筛选下没有记录' : '这个月还没有记录'}</div>
+      <div class="tiny" style="margin-top:6px">${hasMonth? '试试切换上方筛选条件' : '点右下角 + 记第一笔'}</div></div>`;
     return;
   }
 
@@ -731,6 +744,7 @@ function renderHome(){
 }
 
 function setFilter(k){ S.filterCat=k; renderHome(); }
+function setFilterType(k){ S.filterType=k; S.filterCat='all'; renderHome(); }
 
 function hexA(hex, a){
   const h = hex.replace('#','');
@@ -809,7 +823,7 @@ function renderStat(){
         <div class="donut-box">${donut}</div>
         <div class="legend">
           ${expList.slice(0,6).map(x=>`
-            <div class="li">
+            <div class="li" style="cursor:pointer" onclick="showCatDetail('expense','${x.cat.id}')">
               <i style="background:${x.cat.color}"></i>
               <span class="ln">${x.cat.icon} ${x.cat.name}</span>
               <span class="lv">${money(x.amount)}</span>
@@ -824,7 +838,7 @@ function renderStat(){
         ${expList.map(x=>{
           const pct = exp>0 ? x.amount/exp*100 : 0;
           return `
-          <div class="rank-row" onclick="jumpTo('${x.cat.id}')">
+          <div class="rank-row" onclick="showCatDetail('expense','${x.cat.id}')">
             <div class="ri">${x.cat.icon}</div>
             <div class="rmid">
               <div class="rtop"><span>${x.cat.name}</span><b>${money(x.amount)}</b></div>
@@ -843,25 +857,25 @@ function renderStat(){
 
     ${incList.length?`
     <div class="card" style="margin-top:12px">
-      <div style="font-weight:600;margin-bottom:12px">收入来源</div>
+      <div style="font-weight:600;margin-bottom:12px">收入来源 <span class="tiny" style="font-weight:400">· 点分类看明细</span></div>
       ${incList.map(x=>`
-        <div class="li" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:9px">
+        <div class="li" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:9px;cursor:pointer" onclick="showCatDetail('income','${x.cat.id}')">
           <i style="width:9px;height:9px;border-radius:3px;background:${x.cat.color};display:block"></i>
-          <span style="flex:1">${x.cat.icon} ${x.cat.name}</span>
+          <span style="flex:1">${x.cat.icon} ${x.cat.name} <span class="tiny">›</span></span>
           <b style="font-variant-numeric:tabular-nums">${money(x.amount)}</b>
         </div>`).join('')}
     </div>`:''}
 
     <div class="card" style="margin-top:12px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
-        <div style="font-weight:600">资金转移（不计收支）</div>
+        <div style="font-weight:600">资金转移（不计收支）<span class="tiny" style="font-weight:400"> · 点分类看明细</span></div>
         <div class="tiny">${money(trnTotal)} · ${trnN} 笔</div>
       </div>
       <div class="tiny" style="line-height:1.7;margin-bottom:10px">银行互转、理财/朝朝宝进出、信用卡还款、小荷包转入等属于资金挪移，不计入收支，避免重复统计。</div>
       ${trnList.map(x=>`
-        <div class="li" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:9px">
+        <div class="li" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:9px;cursor:pointer" onclick="showCatDetail('transfer','${x.cat.id}')">
           <i style="width:9px;height:9px;border-radius:3px;background:${x.cat.color};display:block"></i>
-          <span style="flex:1">${x.cat.icon} ${x.cat.name}</span>
+          <span style="flex:1">${x.cat.icon} ${x.cat.name} <span class="tiny">›</span></span>
           <b style="font-variant-numeric:tabular-nums">${money(x.amount)}</b>
         </div>`).join('')}
     </div>
@@ -887,9 +901,34 @@ function renderStat(){
   `;
 }
 
-function jumpTo(catId){
+function jumpTo(catId, type){
   S.filterCat = catId;
+  S.filterType = type || (catId[0]==='i' ? 'income' : catId[0]==='t' ? 'transfer' : 'expense');
   go('home');
+}
+
+/* ---------- 统计页分类明细弹窗 ---------- */
+function showCatDetail(type, catId){
+  const ym = S.month;
+  const rs = monthRecords(ym).filter(r=>r.type===type && r.category===catId)
+    .sort((a,b)=>((b.date+(b.time||'')).localeCompare(a.date+(a.time||''))));
+  const c = catOf(type, catId);
+  const total = rs.reduce((a,b)=>a+Number(b.amount||0),0);
+  const title = `${c.icon} ${c.name} · ${ym.replace('-','年')}月`;
+  const html = `
+    <div class="tiny" style="margin-bottom:10px">${rs.length} 笔 · 合计 <b>${money(total)}</b>${type==='transfer'?'（不计收支）':type==='income'?'（收入）':''}</div>
+    ${rs.length? rs.map(r=>`
+      <div class="rec" onclick="closeModal();editEntry('${r.id}')">
+        <div class="ico" style="background:${hexA(c.color,0.12)}">${c.icon}</div>
+        <div class="mid">
+          <div class="n">${escapeHtml(r.note||c.name)}</div>
+          <div class="m"><span>${r.date}${r.time?' '+r.time:''}</span><span>${r.account||''}</span></div>
+        </div>
+        <div class="amt" style="${r.type==='transfer'?'color:#7c3aed':r.type==='income'?'color:var(--inc)':''}">${r.type==='transfer'?'⇄':(r.type==='income'?'+':'-')}${money(Math.abs(Number(r.amount)))}</div>
+      </div>`).join('') : '<div class="tiny">本月暂无记录</div>'}
+    <button class="btn sm ghost block" style="margin-top:12px" onclick="closeModal();jumpTo('${catId}','${type}')">在明细页查看全部</button>
+  `;
+  openModal(title, html);
 }
 
 function donutSvg(list, total){
