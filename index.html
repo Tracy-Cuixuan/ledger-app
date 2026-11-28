@@ -1178,6 +1178,11 @@ function renderSet(){
 
     <div class="section-title">数据</div>
     <div class="set-group">
+      <div class="set-row" onclick="genSyncCode()">
+        <div class="si">🔗</div>
+        <div class="sm"><div class="st">生成同步码（发给助手）</div><div class="sd">自动打包你改动的记录，一段码复制即可</div></div>
+        <div class="sa">›</div>
+      </div>
       <div class="set-row" onclick="exportJSON()">
         <div class="si">📤</div>
         <div class="sm"><div class="st">导出备份（JSON）</div><div class="sd">${total} 条记录 · 上次备份 ${lastBk}</div></div>
@@ -1343,6 +1348,52 @@ function download(filename, text, mime){
   document.body.appendChild(a); a.click();
   setTimeout(()=>{ document.body.removeChild(a); URL.revokeObjectURL(url); }, 400);
 }
+
+/* ------------------------- 同步码（微信端传给助手） ------------------------- */
+function _b64enc(str){ return btoa(unescape(encodeURIComponent(str))); }
+function _recArr(r){ return [r.id,r.type,r.amount,r.category,r.date,r.time||'',r.note||'',r.account||'',r.source||'']; }
+function _initArr(a){ return [a[0],a[1],a[2],a[3],a[4],a[5]||'',a[6]||'',a[7]||'',a[8]||'']; }
+function genSyncCode(){
+  try{
+    const baseMap={}; (INIT_DATA.records||[]).forEach(a=>{ baseMap[a[0]]=_initArr(a); });
+    const curMap={}; DB.records.forEach(r=>{ curMap[r.id]=_recArr(r); });
+    const add=[],upd=[],del=[];
+    Object.keys(curMap).forEach(id=>{
+      if(!baseMap[id]) add.push(curMap[id]);
+      else if(JSON.stringify(baseMap[id])!==JSON.stringify(curMap[id])) upd.push(curMap[id]);
+    });
+    Object.keys(baseMap).forEach(id=>{ if(!curMap[id]) del.push(id); });
+    const payload={v:1,ts:Date.now(),add:add,upd:upd,del:del,
+      cats:DB.cats||DEF_CATS, rules:DB.rules||{}, settings:DB.settings||{}};
+    const code='LG1:'+_b64enc(JSON.stringify(payload));
+    openModal('同步码 · 发给助手', `
+      <div style="padding:4px 0">
+        <div class="tiny" style="line-height:1.8;margin-bottom:12px">
+          对比初始数据，检测到 <b>${add.length}</b> 条新增、<b>${upd.length}</b> 条修改、<b>${del.length}</b> 条删除。<br>
+          <b>长按下方文字 → 全选 → 复制</b>，发到对话里，我来帮你合并进账本。
+        </div>
+        <textarea id="syncCodeBox" readonly
+          style="width:100%;height:120px;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-size:12px;line-height:1.5;word-break:break-all;-webkit-user-select:text;user-select:text">${escapeHtml(code)}</textarea>
+        <button class="btn block" style="margin-top:12px" onclick="copySyncCode()">📋 一键复制同步码</button>
+      </div>
+    `);
+  }catch(e){ toast('生成失败：'+(e.message||e)); }
+}
+function copySyncCode(){
+  const el=$('#syncCodeBox'); if(!el) return;
+  function fallback(){
+    el.focus(); el.select();
+    try{ el.setSelectionRange(0,el.value.length); }catch(e){}
+    try{ document.execCommand('copy'); toast('已复制，发给助手即可'); }
+    catch(e){ toast('请长按上方文字手动全选复制'); }
+  }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(el.value).then(()=>toast('已复制，发给助手即可')).catch(fallback);
+    } else fallback();
+  }catch(e){ fallback(); }
+}
+
 function exportJSON(){
   const payload = {
     app:'我的账本', version:APP_VER, exportedAt:new Date().toISOString(),
